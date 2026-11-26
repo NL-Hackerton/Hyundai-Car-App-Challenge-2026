@@ -111,7 +111,6 @@ class StayGoViewModel(app: Application, private val handle: SavedStateHandle) : 
         sync()
     }
 
-    fun stay() = engine.stay()
     fun go() = engine.go()
     fun confirmCharging() = engine.confirmCharging()
     fun adjustReserveSoc(deltaPct: Int) = engine.adjustReserveSoc(deltaPct)

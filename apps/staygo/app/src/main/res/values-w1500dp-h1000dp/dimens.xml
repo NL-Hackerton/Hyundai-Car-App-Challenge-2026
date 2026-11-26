@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Full-width tall window: the hero is wide enough for a headline that outweighs the key numbers. -->
+<resources>
+    <dimen name="t_headline">76sp</dimen>
+</resources>

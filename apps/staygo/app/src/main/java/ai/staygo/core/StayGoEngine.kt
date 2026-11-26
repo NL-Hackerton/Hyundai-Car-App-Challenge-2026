@@ -236,12 +236,6 @@ class StayGoEngine(
         onChange()
     }
 
-    fun stay() {
-        val state = snapshot()
-        if (!state.screen.interactive) return
-        notify(if (charging == ChargingStatus.CHARGING) UiNotice.StayAcknowledged else UiNotice.NotCharging)
-    }
-
     fun go() {
         val state = snapshot()
         if (!state.screen.interactive) return

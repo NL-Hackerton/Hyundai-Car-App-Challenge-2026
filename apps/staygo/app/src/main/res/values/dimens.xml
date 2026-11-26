@@ -33,6 +33,7 @@
     <dimen name="toast_above_actions">220dp</dimen> <!-- action row 128 + gaps + footer + toast margin 24 -->
     <dimen name="hero_pad">32dp</dimen>
     <dimen name="hero_gap">20dp</dimen>
+    <dimen name="route_h">132dp</dimen>             <!-- route strip: level, line, place name -->
     <dimen name="t_btn">40sp</dimen>
     <dimen name="btn_icon">0dp</dimen>             <!-- narrow: label only so "Stay · 더 충전" fits -->
     <dimen name="btn_icon_gap">0dp</dimen>

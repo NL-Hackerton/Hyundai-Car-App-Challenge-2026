@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Hero: one verdict, one headline, one reason line (glance in 1-2 s), status chip and the navi route line. -->
+<!-- Hero: one verdict, one headline, one line of reason (glance in 1-2 s), and the route with the battery at each point. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/heroCard"
     android:layout_width="match_parent"
@@ -129,29 +129,8 @@
         android:layout_weight="1"
         android:minHeight="24dp" />
 
-    <LinearLayout
+    <ai.staygo.ui.RouteStrip
+        android:id="@+id/routeStrip"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <ImageView
-            android:layout_width="@dimen/icon_s"
-            android:layout_height="@dimen/icon_s"
-            android:contentDescription="@null"
-            android:src="@drawable/ic_route"
-            android:tint="@color/sg_text_3" />
-
-        <TextView
-            android:id="@+id/routeText"
-            style="@style/T.Caption"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="16dp"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:singleLine="true"
-            android:text=" "
-            android:textSize="30sp" />
-    </LinearLayout>
+        android:layout_height="@dimen/route_h" />
 </LinearLayout>

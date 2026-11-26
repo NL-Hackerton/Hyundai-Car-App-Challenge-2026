@@ -192,8 +192,7 @@ class StayGoEngineTest {
         assertEquals(Emphasis.NONE, s.decision.emphasis)
         assertEquals(GoAvailability.LOCKED_NOT_CHARGING, s.go)
         r.engine.go()
-        r.engine.stay()
-        assertEquals(listOf<UiNotice>(UiNotice.NotCharging, UiNotice.NotCharging), r.notices)
+        assertEquals(listOf<UiNotice>(UiNotice.NotCharging), r.notices)
     }
 
     @Test fun powerThatOnlyFellInTheFirstMinuteFallsBackToTheSocRule() {
@@ -223,7 +222,7 @@ class StayGoEngineTest {
         assertNull(s.arrival)
         assertNull(s.destination)
         assertEquals(GoAvailability.LOCKED_NOT_CHARGING, s.go)
-        r.engine.go(); r.engine.stay(); r.engine.adjustReserveSoc(5); r.engine.confirmCharging()
+        r.engine.go(); r.engine.adjustReserveSoc(5); r.engine.confirmCharging()
         assertTrue(r.navi.routes.isEmpty())
         assertTrue(r.notices.isEmpty())
         assertEquals(15, r.state().reserveSocPct)

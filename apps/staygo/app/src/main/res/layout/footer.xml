@@ -1,25 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Shown only when there is something to act on: the fast-charging bay time limit. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/footText"
+    style="@style/T.Label"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="horizontal">
-
-    <TextView
-        android:id="@+id/footText"
-        style="@style/T.Caption"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:ellipsize="end"
-        android:singleLine="true"
-        android:text=" " />
-
-    <TextView
-        android:id="@+id/ruleText"
-        style="@style/T.Caption"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="24dp"
-        android:singleLine="true"
-        android:text=" " />
-</LinearLayout>
+    android:ellipsize="end"
+    android:singleLine="true"
+    android:text=" "
+    android:textSize="30sp"
+    android:visibility="gone" />

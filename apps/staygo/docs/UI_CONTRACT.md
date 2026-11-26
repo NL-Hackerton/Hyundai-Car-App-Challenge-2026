@@ -10,7 +10,7 @@ flowchart LR
     N[NaviSource<br/>내비] <--> E
     E[StayGoEngine<br/>순수 Kotlin] --> VM[StayGoViewModel]
     VM -- "state: StateFlow&lt;StayGoUiState&gt;<br/>notices: SharedFlow&lt;UiNotice&gt;" --> UI[화면]
-    UI -- "stay / go / confirmCharging<br/>adjustReserveSoc / adjustTargetSoc<br/>acceptConsent / declineConsent / clearChargingHistory<br/>onPermissions / setVisible" --> VM
+    UI -- "go / confirmCharging<br/>adjustReserveSoc / adjustTargetSoc<br/>acceptConsent / declineConsent / clearChargingHistory<br/>onPermissions / setVisible" --> VM
 ```
 
 - 화면은 `StayGoViewModel`만 참조한다. `core`, `decision`, `signal`, `vehicle`, `navi` 패키지의 코드는 화면에서 호출하지 않는다.
@@ -42,7 +42,7 @@ flowchart LR
 | `CHARGE_FINISHED` | 충전 완료 또는 충전기 상한 도달 | 충전 종료, 점유 고지(`occupancy`). 도착 SOC가 예비 SOC 이상일 때만 Go를 강조하고, 미달이면 부족분을, 모르면 중립으로 보인다. | `go()` |
 | `NO_DESTINATION` | 충전 중, 내비 목적지 없음 | SOC·충전전력만, Go 잠금 | 없음(내비에서 목적지 설정) |
 | `TARGET_SOC_NEEDED` | 충전 중, 내비가 도착 예상 SOC를 주지 못함 | 목표 SOC 입력 | `adjustTargetSoc(±5)` |
-| `DECISION` | 충전 중, 판단 가능 | Stay·Go 분기 | `stay()`, `go()`, `adjustReserveSoc(±5)`, `adjustTargetSoc(±5)` |
+| `DECISION` | 충전 중, 판단 가능 | 판정(STAY·GO·선택), 제목, 이유 한 줄, 경로 띠 | `go()`, `adjustReserveSoc(±5)`, `adjustTargetSoc(±5)` |
 
 <p>표 1. 화면 종류와 조작.</p>
 
@@ -65,7 +65,7 @@ flowchart LR
 
 <p>표 2. 판단 화면의 상태 필드.</p>
 
-`notices`는 한 번만 보여 줄 결과다: `GoRecommended`(충전 세션당 한 번), `RouteSent`, `RouteFailed`, `StayAcknowledged`, `DestinationRequired`, `NaviUnavailable`, `NotCharging`, `HistoryCleared`.
+`notices`는 한 번만 보여 줄 결과다: `GoRecommended`(충전 세션당 한 번, 화면은 판정과 버튼 강조로 대신한다), `RouteSent`, `RouteFailed`, `DestinationRequired`, `NaviUnavailable`, `NotCharging`, `HistoryCleared`.
 
 ## 화면이 지켜야 하는 규칙
 
@@ -73,13 +73,17 @@ flowchart LR
 - 잠긴 버튼도 눌렀을 때 사유를 알림으로 보인다. 아무 반응이 없는 버튼을 두지 않는다.
 - 도착 SOC는 반올림으로 예비 SOC를 넘겨 보이지 않게 하고(`HeroPresenter.soc`), 0 미만은 「0% 미만」으로 적는다. `NAVI_ROUTE_ENERGY`일 때는 「경유 충전 없이」를 붙인다.
 - 판단 규칙 번호는 화면에 적지 않는다.
+- 동작은 「지금 출발」 하나다. 더 충전하는 쪽은 버튼이 아니라 판정과 제목(「최소 N분 더 충전하세요」)으로 보인다.
+- 문구는 상태나 할 일을 적는다. 앱의 동작을 설명하는 문장(「판단합니다」, 「안내합니다」)은 쓰지 않는다. 용어는 「배터리」, 「도착 배터리」, 「예비」를 쓰고 「SOC」, 「%p」는 쓰지 않는다.
+- 제목과 이유 줄은 타일에 있는 숫자를 되풀이하지 않는다. 타일의 보조 문구는 다른 곳에 없는 내용이 있을 때만 보인다.
+- 큰 카드 아래의 경로 띠는 현재 위치, 내비 경로의 충전 경유지, 목적지와 지점별 배터리를 보인다. 경유지가 있으면 목적지에는 숫자를 적지 않는다(앱의 도착 배터리는 경유 없이 갈 때의 값이다).
 - `vehicleLinkFailure`가 있으면 SOC·전력 등 차량 값을 그리지 않는다. 이전 값이 남아 보이면 안 된다.
 - `power.estimated`, `arrival.basis`, `comparison.expectedPowerEstimated`, `route.outputSource`가 뜻하는 「추정」·「계산값」·「자료 기준일」 구분을 화면에서 지우지 않는다.
 - 경유 충전 비교를 보일 때는 대기·고장 여부를 알 수 없다는 문구를 같은 화면에 둔다. 경유 충전이 더 빠르다고 계산되어도 Go를 단독 권장으로 강조하지 않는다.
 - 대기 시간은 현재 전력이 유지된다고 본 하한이므로 「최소」로 적는다.
 - 「80% 의무」처럼 법령에 없는 표현, 시간 단축을 보장하는 표현은 쓰지 않는다.
 - 모든 창 크기에서 같은 조작이 가능해야 한다. 좁은 창에서 요소를 숨길 때는 조작이 아니라 보조 표시를 숨긴다.
-- 1초마다 같은 상태가 다시 그려진다. 값이 바뀌지 않은 뷰는 다시 설정하지 않는다(`MainActivity.text`, `styleButton`, `setPill`).
+- 1초마다 같은 상태가 다시 그려진다. 값이 바뀌지 않은 뷰는 다시 설정하지 않는다(`MainActivity.text`, `renderGo`, `setPill`).
 
 ## 시뮬레이터로 화면 개발
 

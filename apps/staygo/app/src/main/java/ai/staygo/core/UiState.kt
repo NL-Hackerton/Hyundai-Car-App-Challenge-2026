@@ -140,7 +140,6 @@ data class Occupancy(val minutesObserved: Int, val limitMinutes: Int, val warnin
 sealed interface UiNotice {
     data class RouteSent(val viaStopName: String?) : UiNotice
     data class RouteFailed(val detail: String?) : UiNotice
-    data object StayAcknowledged : UiNotice
     data object DestinationRequired : UiNotice
     data object NaviUnavailable : UiNotice
     /** Stay or Go was tapped while the car is not charging. */

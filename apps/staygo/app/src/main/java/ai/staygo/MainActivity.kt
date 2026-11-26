@@ -9,6 +9,7 @@ import ai.staygo.core.UiNotice
 import ai.staygo.decision.ChargingStatus
 import ai.staygo.ui.HeroPresenter
 import ai.staygo.ui.PowerChart
+import ai.staygo.ui.RouteStrip
 import ai.staygo.ui.SocBar
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -108,9 +109,8 @@ class MainActivity : ComponentActivity() {
         lockUnknownNote = null
         tap(R.id.infoButton) { showInfo(true) }
         tap(R.id.infoClose) { showInfo(false) }
-        // On a blocked screen neither button can act; a tap answers with why.
+        // On a blocked screen the button cannot act; a tap answers with why.
         tap(R.id.goButton) { blockedReason?.let { showToast(it) } ?: viewModel.go() }
-        tap(R.id.stayButton) { blockedReason?.let { showToast(it) } ?: viewModel.stay() }
         tap(R.id.stepMinus) { viewModel.adjustTargetSoc(-STEP_PCT) }
         tap(R.id.stepPlus) { viewModel.adjustTargetSoc(STEP_PCT) }
         tap(R.id.reserveMinus) { viewModel.adjustReserveSoc(-STEP_PCT) }
@@ -129,20 +129,14 @@ class MainActivity : ComponentActivity() {
                 null -> Unit
             }
         }
-        // Narrow windows (three tiles share the width): no tile notes; the hero carries the reason and the tile
-        // labels carry the "추정" and "경유 없이" qualifiers. Short narrow windows (e.g. Connect-W wide window
-        // 1040x850dp) also drop the tile visuals, the route line and the footer, and keep the reason to one
-        // line, so the hero is never squeezed.
+        // Narrow windows (three tiles share the width) show no tile notes. Short narrow windows (e.g. Connect-W
+        // wide window 1040x850dp) also drop the tile visuals and the route, and keep the reason to one line,
+        // so the hero is never squeezed.
         val c = resources.configuration
         narrow = c.screenWidthDp < 1100
         compact = narrow && c.screenHeightDp < 1000
         show(R.id.topTitle, !narrow)
-        listOf(R.id.socNote, R.id.powerNote, R.id.arrivalNote).forEach { show(it, !narrow) }
-        listOf(R.id.socBar, R.id.powerChart, R.id.arrivalBar).forEach { show(it, !compact) }
-        (findViewById<View>(R.id.routeText).parent as View).visibility = if (compact) View.GONE else View.VISIBLE
-        (findViewById<View>(R.id.footText).parent as View).visibility = if (compact) View.GONE else View.VISIBLE
-        // Narrow windows: the parking-limit caption gets the whole line; the hero already states the basis.
-        show(R.id.ruleText, !narrow)
+        listOf(R.id.socBar, R.id.powerChart, R.id.arrivalBar, R.id.routeStrip).forEach { show(it, !compact) }
         findViewById<TextView>(R.id.reasonText).maxLines = if (compact) 1 else 2
         show(R.id.infoOverlay, infoShown)
     }
@@ -179,7 +173,7 @@ class MainActivity : ComponentActivity() {
     private fun missingPermissions(): List<String> =
         VEHICLE_PERMISSIONS.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
 
-    /** The charger stopped while the arrival SOC is still below the reserve: never worded as a finished charge. */
+    /** The charger stopped while the arrival level is still below the reserve: never worded as a finished charge. */
     private fun StayGoUiState.stoppedShort() = decision.state == ai.staygo.decision.Decision.State.CHARGE_STOPPED_SHORT
 
     private fun StayGoUiState.usesTargetSoc() = screen == Screen.TARGET_SOC_NEEDED || arrival?.basis == ArrivalBasis.DRIVER_TARGET
@@ -204,7 +198,7 @@ class MainActivity : ComponentActivity() {
         renderTopBar(s)
         renderHero(s, hero)
         renderMetrics(s)
-        renderButtons(s, hero)
+        renderGo(s)
         renderFooter(s)
         show(R.id.clearHistory, s.hasChargingHistory)
         // Narrow windows: a blocked screen has no numbers to show, and its hero needs the room for the action.
@@ -233,7 +227,7 @@ class MainActivity : ComponentActivity() {
             lockUnknownNote?.let { main.removeCallbacks(it) }
             lockUnknownNote = null
             text(R.id.drivingTitle, getString(R.string.lock_driving))
-            text(R.id.drivingSummary, "Stay·Go 판단은 정차 중에 보여 줍니다")
+            text(R.id.drivingSummary, "정차하면 다시 사용할 수 있습니다")
         } else if (lockUnknownNote == null) {
             text(R.id.drivingTitle, getString(R.string.lock_checking))
             text(R.id.drivingSummary, " ")
@@ -258,12 +252,12 @@ class MainActivity : ComponentActivity() {
         }))
         text(R.id.statusText, when {
             !linked -> "차량 연동 안 됨"
-            s.charging == ChargingStatus.CHARGING -> if (narrow) "급속충전 중" else "급속충전 중 · 정차"
-            s.stoppedShort() -> if (narrow) "충전 멈춤" else "충전 멈춤 · 정차"
-            s.charging == ChargingStatus.FINISHED -> if (narrow) "충전 종료" else "충전 종료 · 정차"
+            s.charging == ChargingStatus.CHARGING -> "급속충전 중"
+            s.stoppedShort() -> "충전 멈춤"
+            s.charging == ChargingStatus.FINISHED -> "충전 종료"
             s.screen == Screen.CHARGING_UNCONFIRMED -> "충전 상태 읽기 실패"
             s.charging == ChargingStatus.UNKNOWN -> "확인 중"
-            else -> if (narrow) "충전 전" else "충전 전 · 정차"
+            else -> "충전 전"
         })
         val d = s.destination
         // Narrow chip: the name alone, so no number is ever cut mid-digit; the distance needs the wide bar.
@@ -276,11 +270,9 @@ class MainActivity : ComponentActivity() {
 
     private fun renderHero(s: StayGoUiState, hero: HeroPresenter.Hero) {
         val pill = findViewById<TextView>(R.id.verdictPill)
-        // The pill and the Stay button always agree: a Stay the button highlights is drawn filled here too.
-        val filled = hero.strong || (hero.verdict == HeroPresenter.Verdict.STAY && s.stayEmphasized)
         val (bg, fg) = when (hero.verdict) {
-            HeroPresenter.Verdict.GO -> (if (filled) R.color.sg_go else R.color.sg_card_high) to (if (filled) R.color.sg_on_go else R.color.sg_go_text)
-            HeroPresenter.Verdict.STAY -> (if (filled) R.color.sg_stay else R.color.sg_card_high) to (if (filled) R.color.sg_on_stay else R.color.sg_text)
+            HeroPresenter.Verdict.GO -> if (hero.strong) R.color.sg_go to R.color.sg_on_go else R.color.sg_card_high to R.color.sg_go_text
+            HeroPresenter.Verdict.STAY -> R.color.sg_stay to R.color.sg_on_stay
             HeroPresenter.Verdict.CHOICE, HeroPresenter.Verdict.WAIT -> R.color.sg_card_high to R.color.sg_text_2
         }
         text(R.id.verdictPill, hero.label)
@@ -293,7 +285,7 @@ class MainActivity : ComponentActivity() {
         val chipSlot = !(narrow && (hero.action != null || s.usesTargetSoc()))
         chipSlotFree = chipSlot
         // Narrow windows have no free strip for a toast, so a notice takes the chip's place for a few seconds.
-        val notice = inlineNotice.takeIf { narrow && chipSlot }
+        val notice = inlineNotice.takeIf { chipSlot }
         show(R.id.heroChip, chipSlot && (hero.chip != null || notice != null))
         if (notice != null) {
             chip.text = notice
@@ -301,13 +293,7 @@ class MainActivity : ComponentActivity() {
             chip.setTextColor(color(R.color.sg_on_toast))
         } else if (hero.chip != null) {
             chip.text = hero.chip
-            // A met reserve under a GO verdict takes the Go color, so the chip never looks like the Stay button.
-            val (cbg, cfg) = when {
-                hero.chipTone == HeroPresenter.Tone.WARNING -> R.color.sg_warn to R.color.sg_on_warn
-                hero.chipTone == HeroPresenter.Tone.POSITIVE && hero.verdict == HeroPresenter.Verdict.GO -> R.color.sg_go to R.color.sg_on_go
-                hero.chipTone == HeroPresenter.Tone.POSITIVE -> R.color.sg_stay to R.color.sg_on_stay
-                else -> R.color.sg_card_high to R.color.sg_text_2
-            }
+            val (cbg, cfg) = if (hero.chipTone == HeroPresenter.Tone.WARNING) R.color.sg_warn to R.color.sg_on_warn else R.color.sg_card_high to R.color.sg_text
             setPill(chip, color(cbg))
             chip.setTextColor(color(cfg))
         }
@@ -315,54 +301,49 @@ class MainActivity : ComponentActivity() {
         show(R.id.heroAction, hero.action != null)
         hero.action?.let { text(R.id.heroAction, it.label) }
 
-        // The target SOC replaces the navigation's estimate, so its stepper sits on the main screen. The reserve
-        // SOC is a preference and lives in the settings sheet (settings button or the arrival tile).
+        // The target level replaces the navigation's estimate, so its stepper sits on the main screen. The
+        // reserve is a preference and lives in the settings sheet (settings button or the arrival tile).
         val target = s.usesTargetSoc() && s.charging == ChargingStatus.CHARGING && hero.action == null
         show(R.id.stepRow, target)
         // The shortest window has room for the headline and the stepper, not for a reason line between them.
-        show(R.id.reasonText, !(compact && target))
-        text(R.id.stepLabel, s.manualTargetSoc?.let { "목표 SOC $it%" } ?: "목표 SOC 정하기")
-        findViewById<View>(R.id.stepMinus).contentDescription = "목표 SOC 5% 낮추기"
-        findViewById<View>(R.id.stepPlus).contentDescription = "목표 SOC 5% 높이기"
+        show(R.id.reasonText, hero.reason.isNotBlank() && !(compact && target))
+        text(R.id.stepLabel, s.manualTargetSoc?.let { "목표 배터리 $it%" } ?: "목표 배터리 설정")
+        findViewById<View>(R.id.stepMinus).contentDescription = "목표 배터리 5% 낮추기"
+        findViewById<View>(R.id.stepPlus).contentDescription = "목표 배터리 5% 높이기"
         text(R.id.reserveLabel, "${s.reserveSocPct}%")
-        text(R.id.routeText, routeLine(s))
+        findViewById<RouteStrip>(R.id.routeStrip).nodes = route(s)
     }
 
-    /** One line about the navigation route (charging stop or direct). */
-    private fun routeLine(s: StayGoUiState): String = when (val r = s.route) {
-        RouteState.None -> when {
-            !s.screen.interactive -> " "
-            !s.naviAvailable -> "내비 응답 없음"
-            s.destination == null -> "내비 목적지 없음"
-            s.usesTargetSoc() -> "내비가 도착 SOC를 주지 않음 · 목표 SOC로 판단"
-            else -> "내비 경로 계산 중"
+    /**
+     * The navigation route for the strip: here, the charging stop if the route has one, the destination. With
+     * a stop the destination carries no figure: the app's own estimate is for driving on without that stop.
+     */
+    private fun route(s: StayGoUiState): List<RouteStrip.Node> {
+        val soc = s.socPercent
+        val d = s.destination
+        if (!s.screen.interactive || soc == null || d == null) return emptyList()
+        val here = RouteStrip.Node("현재", "$soc%")
+        val via = s.route as? RouteState.ViaStop
+        if (via != null) {
+            val stop = RouteStrip.Node(HeroPresenter.shortStopName(via.stopName), via.arrivalSocPct?.let { "${it.roundToInt()}%" })
+            return listOf(here, stop, RouteStrip.Node(d.name, null))
         }
-        RouteState.Direct -> "내비 경로 · 충전 경유 없이 직행"
-        is RouteState.ViaStop -> {
-            val name = HeroPresenter.shortStopName(r.stopName)
-            val c = r.comparison
-            when {
-                r.arrivalSocPct == null -> "내비 경로 · $name 경유 충전"
-                c != null && c.gainMinutes <= 0 -> "여기서 ${HeroPresenter.minutes(c.hereMinutes)}분 / $name ${HeroPresenter.minutes(c.candidateMinutes)}분(정차 ${s.stopOverheadMin.roundToInt()}분 포함)"
-                else -> "경유지 도착 SOC ${r.arrivalSocPct.roundToInt()}% · 내비 경로 $name 경유"
-            }
-        }
+        val reserve = s.reserveSocPct.toDouble()
+        val a = s.arrival?.takeIf { it.basis != ArrivalBasis.DRIVER_TARGET }?.socPct
+        return listOf(here, RouteStrip.Node(d.name, a?.let { HeroPresenter.soc(it, reserve) }, warn = a != null && a < reserve))
+    }
+
+    /** A tile note appears only when it says something the rest of the screen does not. */
+    private fun note(id: Int, value: String?) {
+        show(id, value != null && !narrow)
+        if (value != null) text(id, value)
     }
 
     private fun renderMetrics(s: StayGoUiState) {
         val charging = s.charging == ChargingStatus.CHARGING
         text(R.id.socText, s.socPercent?.let { "$it%" } ?: "--%")
         findViewById<SocBar>(R.id.socBar).apply { socPercent = s.socPercent; this.charging = charging }
-        val mismatch = s.socMismatch
-        text(R.id.socNote, when {
-            !s.screen.interactive -> " "
-            mismatch != null -> "차량 표시 SOC ${mismatch.pleosSoc}% · 전력량 기준 ${mismatch.levelSoc.roundToInt()}%(내비 기준)"
-            charging -> s.batteryLevelKwh?.let { level -> "${"%.1f".format(level)} / ${s.capacityKwh?.roundToInt() ?: "--"} kWh" } ?: " "
-            s.stoppedShort() -> "충전이 멈췄습니다"
-            s.charging == ChargingStatus.FINISHED -> "충전이 끝났습니다"
-            s.screen == Screen.CHARGING_UNCONFIRMED -> "충전 여부를 읽지 못했습니다"
-            else -> "충전을 시작하면 판단합니다"
-        })
+        note(R.id.socNote, s.socMismatch?.takeIf { s.screen.interactive }?.let { "전력량 기준 ${it.levelSoc.roundToInt()}% · 내비는 이 값을 씁니다" })
 
         val power = s.power
         text(R.id.powerText, power?.kw?.roundToInt()?.toString() ?: "--")
@@ -379,18 +360,8 @@ class MainActivity : ComponentActivity() {
             !narrow -> getString(R.string.label_power)
             else -> getString(if (estimated) R.string.label_power_estimated_short else R.string.label_power_short) + if (arrow.isNotEmpty()) " $arrow" else ""
         })
-        val pmax = power?.sessionMaxKw
-        text(R.id.powerNote, when {
-            !charging -> " "
-            power == null -> "충전 전력 측정 중 · SOC 기준으로 판단"
-            pmax == null -> "배터리 전력량 변화로 계산합니다"
-            !power.sessionMaxTrusted -> "이번 충전 최대를 알 수 없어 SOC 기준으로 판단"
-            else -> "이번 충전 최대 ${pmax.roundToInt()} kW의 ${(power.kw / pmax * 100).roundToInt().coerceAtMost(100)}%"
-        })
-        findViewById<PowerChart>(R.id.powerChart).apply {
-            emptyText = if (charging) "충전 전력 기록을 모으는 중" else ""
-            update(if (charging) history else emptyList(), pmax, s.lateRatio)
-        }
+        note(R.id.powerNote, if (charging && power == null) "측정 중" else null)
+        findViewById<PowerChart>(R.id.powerChart).update(if (charging) history else emptyList(), power?.sessionMaxKw, s.lateRatio)
 
         val a = s.arrival
         val target = a?.basis == ArrivalBasis.DRIVER_TARGET
@@ -403,100 +374,55 @@ class MainActivity : ComponentActivity() {
             markerPercent = s.reserveSocPct
             fillColor = color(if (a?.reserveMet == true) R.color.sg_stay else R.color.sg_warn)
         }
-        text(R.id.arrivalNote, when {
-            !s.screen.interactive -> " "
-            target || s.screen == Screen.TARGET_SOC_NEEDED -> "도착 SOC 계산 불가 · 목표 SOC로 판단"
-            a?.socPct != null && a.reserveMet -> "예비 SOC ${s.reserveSocPct}% 충족"
-            a?.socPct != null -> "예비 SOC ${s.reserveSocPct}%까지 ${HeroPresenter.shortfall(a.socPct, s.reserveSocPct)}"
-            s.destination == null -> "내비 목적지 없음"
-            else -> "내비 경로 계산 중"
-        })
+        note(R.id.arrivalNote, if (s.screen.interactive && s.usesTargetSoc()) "목표 배터리 기준" else null)
         findViewById<View>(R.id.tileArrival).contentDescription =
-            "도착 SOC ${a?.socPct?.let { HeroPresenter.soc(it, reserve) } ?: "없음"}, 예비 SOC ${s.reserveSocPct}%, 눌러서 예비 SOC 설정"
+            "도착 배터리 ${a?.socPct?.let { HeroPresenter.soc(it, reserve) } ?: "없음"}, 예비 ${s.reserveSocPct}%, 눌러서 예비 배터리 설정"
     }
 
-    private fun renderButtons(s: StayGoUiState, hero: HeroPresenter.Hero) {
-        // BOTH_STAY shows both options with Stay as the default; a choice between two options highlights neither.
-        val choice = hero.verdict == HeroPresenter.Verdict.CHOICE
-        val stayPrimary = s.stayEmphasized && !choice && s.screen.interactive
-        val goPrimary = s.goEmphasized && s.screen.interactive
-        val stayOn = s.screen.interactive && s.charging == ChargingStatus.CHARGING
-        val goOn = s.screen.interactive && (s.go == GoAvailability.DIRECT || s.go == GoAvailability.VIA_STOP)
-        styleButton(R.id.stayButton, R.id.stayIcon, R.id.stayTitle, R.id.staySub, stayPrimary, stayOn, R.color.sg_stay, R.color.sg_on_stay)
-        styleButton(R.id.goButton, R.id.goIcon, R.id.goTitle, R.id.goSub, goPrimary, goOn, R.color.sg_go, R.color.sg_on_go)
+    /** The one action. Filled when Go is the recommendation, plain when leaving is merely possible. */
+    private fun renderGo(s: StayGoUiState) {
+        val on = s.screen.interactive && (s.go == GoAvailability.DIRECT || s.go == GoAvailability.VIA_STOP)
+        val primary = on && s.goEmphasized
         val via = s.route as? RouteState.ViaStop
-        text(R.id.staySub, when {
-            !s.screen.interactive -> " "
-            !stayOn -> "충전 중에만 사용"
-            choice -> s.decision.extraWaitMinutes?.let { "여기서 최소 ${HeroPresenter.minutes(it)}분" } ?: "여기서 계속 충전"
-            else -> s.power?.secondsPerPercent?.let { "1%p당 약 ${it.roundToInt()}초" } ?: "계속 충전"
+        text(R.id.goTitle, when {
+            !s.screen.interactive -> "지금 출발"
+            s.go == GoAvailability.LOCKED_NO_DESTINATION -> "내비에 목적지 없음"
+            s.go == GoAvailability.LOCKED_NAVI_UNAVAILABLE -> "내비 응답 없음"
+            s.go == GoAvailability.VIA_STOP -> via?.let { "지금 출발 · ${HeroPresenter.shortStopName(it.stopName)} 경유" } ?: "지금 출발 · 충전 경유"
+            else -> "지금 출발"
         })
-        text(R.id.goSub, when {
-            !s.screen.interactive -> " "
-            s.go == GoAvailability.LOCKED_NO_DESTINATION -> "목적지 없음 · 잠김"
-            s.go == GoAvailability.LOCKED_NAVI_UNAVAILABLE -> "내비 응답 없음 · 잠김"
-            s.go == GoAvailability.LOCKED_NOT_CHARGING -> "충전 중에만 사용"
-            s.go == GoAvailability.VIA_STOP -> via?.let { "${HeroPresenter.shortStopName(it.stopName)} 경유 경로를 내비로" } ?: "충전 경유지 포함 경로를 내비로"
-            else -> "목적지 경로를 내비로"
-        })
-        // A locked button still answers a tap with the reason (toast), so it stays enabled for touch.
-        findViewById<View>(R.id.stayButton).contentDescription = "Stay, 더 충전" + when { !stayOn -> ", 잠김"; stayPrimary -> ", 권장"; else -> "" }
-        findViewById<View>(R.id.goButton).contentDescription = "Go, 지금 출발" + when { !goOn -> ", 잠김"; goPrimary -> ", 권장"; else -> "" }
-    }
-
-    private fun renderFooter(s: StayGoUiState) {
-        val foot = findViewById<TextView>(R.id.footText)
-        val o = s.occupancy
-        val limit = (o?.limitMinutes ?: 60) / 60
-        foot.setTextColor(color(if (o?.warning == true) R.color.sg_text else R.color.sg_text_3))
-        text(R.id.footText, when {
-            !s.screen.interactive -> " "
-            o == null -> "Stay·Go는 급속충전 중에만 안내합니다"
-            s.stoppedShort() -> "충전 멈춤 · 급속충전구역 주차는 ${limit}시간까지"
-            s.charging == ChargingStatus.FINISHED -> "충전 종료 · 급속충전구역 주차는 ${limit}시간까지"
-            o.warning -> "앱에서 충전 확인 후 ${o.minutesObserved}분 · ${limit}시간까지 ${(o.limitMinutes - o.minutesObserved).coerceAtLeast(0)}분"
-            else -> "앱에서 충전 확인 후 ${o.minutesObserved}분 · 급속충전구역 주차는 ${limit}시간까지"
-        })
-        // The basis of the verdict in plain words; rule numbers are for the documentation.
-        text(R.id.ruleText, if (!s.screen.interactive) " " else when (s.decision.rule) {
-            2 -> "근거 · 예비 SOC 부족"
-            3 -> "근거 · 충전 전력 아직 높음"
-            4 -> "근거 · 충전 전력 줄어듦"
-            5 -> "근거 · 경유 충전 비교"
-            6 -> "근거 · SOC 기준"
-            else -> " "
-        })
-    }
-
-    /**
-     * Pleos basic (tonal) vs filled button; ripple gives pressed feedback well under the 0.25 s response rule.
-     * A locked button is drawn flat with its title dimmed to the tertiary text color, which still meets 4.5:1;
-     * its sub-line, the reason for the lock, keeps the secondary text color.
-     */
-    private fun styleButton(container: Int, icon: Int, title: Int, sub: Int, primary: Boolean, on: Boolean, fill: Int, onFill: Int) {
+        val button = findViewById<LinearLayout>(R.id.goButton)
+        button.contentDescription = "지금 출발, 경로를 내비로 보내기" + when { !on -> ", 잠김"; primary -> ", 권장"; else -> "" }
         // The state is drawn every second; the button is restyled only when its look changes.
-        val button = findViewById<LinearLayout>(container)
         val key = (if (primary) 1 else 0) + (if (on) 2 else 0)
         if (button.tag == key) return
         button.tag = key
+        // Pleos basic (tonal) vs filled button; the ripple is the pressed feedback. A locked button is drawn
+        // flat with its label in the tertiary text color, which still meets 4.5:1.
         val radius = resources.getDimension(R.dimen.btn_radius)
         val shape = GradientDrawable().apply {
             cornerRadius = radius
-            setColor(color(if (primary) fill else R.color.sg_basic))
+            setColor(color(if (primary) R.color.sg_go else R.color.sg_basic))
             if (!primary) setStroke(dp(2), color(R.color.sg_line))
         }
         val mask = GradientDrawable().apply { cornerRadius = radius; setColor(Color.WHITE) }
         button.background = RippleDrawable(ColorStateList.valueOf(color(R.color.sg_basic_pressed)), shape, mask)
-        val titleColor = color(when { primary -> onFill; on -> R.color.sg_text; else -> R.color.sg_text_3 })
-        findViewById<TextView>(title).setTextColor(titleColor)
-        findViewById<TextView>(sub).setTextColor(if (primary) titleColor else color(R.color.sg_text_2))
-        findViewById<ImageView>(icon).imageTintList = ColorStateList.valueOf(
-            when {
-                primary -> titleColor
-                !on -> color(R.color.sg_text_3)
-                else -> color(R.color.sg_text_2)
-            }
-        )
+        val label = color(when { primary -> R.color.sg_on_go; on -> R.color.sg_text; else -> R.color.sg_text_3 })
+        findViewById<TextView>(R.id.goTitle).setTextColor(label)
+        findViewById<ImageView>(R.id.goIcon).imageTintList = ColorStateList.valueOf(label)
+    }
+
+    /** The bay time limit, once it matters: from 10 minutes before it, or when charging has ended. */
+    private fun renderFooter(s: StayGoUiState) {
+        val o = s.occupancy
+        val message = when {
+            !s.screen.interactive || o == null || compact -> null
+            o.warning -> "급속충전구역 주차 ${o.limitMinutes / 60}시간까지 ${(o.limitMinutes - o.minutesObserved).coerceAtLeast(0)}분 남았습니다"
+            s.charging == ChargingStatus.FINISHED -> "급속충전구역 주차는 ${o.limitMinutes / 60}시간까지입니다"
+            else -> null
+        }
+        show(R.id.footText, message != null)
+        if (message != null) text(R.id.footText, message)
     }
 
     private fun setPill(view: View, fill: Int) {
@@ -511,16 +437,13 @@ class MainActivity : ComponentActivity() {
 
     private fun showNotice(notice: UiNotice) {
         when (notice) {
-            is UiNotice.GoRecommended -> showToast(
-                if (viewModel.state.value.usesTargetSoc()) "지금 출발해도 됩니다 · 목표 SOC 충족" else "지금 출발해도 됩니다 · 예비 SOC 충족",
-                R.drawable.ic_navigate,
-            )
+            // The verdict and the filled button already say it; a second line of the same would be noise.
+            is UiNotice.GoRecommended -> Unit
             is UiNotice.RouteSent -> showToast(
                 if (notice.viaStopName == null) "목적지 경로를 내비에 전달했습니다" else "${HeroPresenter.shortStopName(notice.viaStopName)} 경유 경로를 내비에 전달했습니다",
                 R.drawable.ic_navigate,
             )
             is UiNotice.RouteFailed -> showToast("경로를 전달하지 못했습니다 · 내비에서 직접 선택해 주세요")
-            UiNotice.StayAcknowledged -> showToast("계속 충전합니다 · SOC가 바뀌면 다시 판단합니다", R.drawable.ic_plug)
             UiNotice.DestinationRequired -> showToast("내비에 목적지를 먼저 설정해 주세요")
             UiNotice.NaviUnavailable -> showToast("내비 응답이 없습니다 · 내비에서 직접 선택해 주세요")
             UiNotice.NotCharging -> showToast("급속충전 중에만 사용할 수 있습니다")
@@ -530,7 +453,7 @@ class MainActivity : ComponentActivity() {
 
     private fun showToast(message: String, icon: Int? = null) {
         toastHide?.let { main.removeCallbacks(it) }
-        if (narrow && chipSlotFree) {
+        if (chipSlotFree) {
             inlineNotice = message
             render(viewModel.state.value)
             toastHide = Runnable { inlineNotice = null; render(viewModel.state.value) }.also { main.postDelayed(it, 4_000L) }

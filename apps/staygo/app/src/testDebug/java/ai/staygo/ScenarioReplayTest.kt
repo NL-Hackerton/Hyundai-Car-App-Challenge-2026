@@ -80,7 +80,7 @@ class ScenarioReplayTest {
         assertTrue("gain was $gain", gain in 12.0..20.0)
         val hero = HeroPresenter.present(s)
         assertEquals(HeroPresenter.Verdict.CHOICE, hero.verdict)
-        assertTrue(hero.reason.contains("알 수 없습니다"))
+        assertEquals("대기·고장은 알 수 없습니다", hero.chip)
     }
 
     @Test fun eachScenarioReachesItsScreen() {

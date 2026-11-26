@@ -99,10 +99,6 @@ class PowerChart @JvmOverloads constructor(context: Context, attrs: AttributeSet
         pmax?.let {
             val yl = y(it * lateRatio)
             canvas.drawLine(0f, yl, w, yl, late)
-            // Under the line at the left end: the curve starts above the line there and never crosses the label.
-            val full = "느려짐 기준 %.0f kW".format(it * lateRatio)
-            val text = if (label.measureText(full) <= w * 0.9f) full else "%.0f kW".format(it * lateRatio)
-            canvas.drawText(text, pad, yl + label.textSize + dp(4f), label)
         }
         path.reset(); fillPath.reset()
         points.forEachIndexed { i, (t, v) ->
@@ -113,5 +109,55 @@ class PowerChart @JvmOverloads constructor(context: Context, attrs: AttributeSet
         canvas.drawPath(fillPath, area)
         canvas.drawPath(path, line)
         canvas.drawCircle(x(points.last().first), y(points.last().second), dp(7f), dot)
+    }
+}
+
+/**
+ * The navigation route as a line: where the car is, the charging stop if the route has one, the destination,
+ * each with the battery level there. No map; the navigation SDK gives places and levels, not geometry.
+ */
+class RouteStrip @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
+    /** [value] is the battery level at the point ("78%"), null when it is not known; [warn] marks a level below the reserve. */
+    data class Node(val name: String, val value: String?, val warn: Boolean = false)
+
+    private val font = ResourcesCompat.getFont(context, R.font.asta_sans)
+    private val text = ContextCompat.getColor(context, R.color.sg_text)
+    private val warnColor = ContextCompat.getColor(context, R.color.sg_warn)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = ContextCompat.getColor(context, R.color.sg_track); strokeWidth = dp(6f); strokeCap = Paint.Cap.ROUND
+    }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val hole = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ContextCompat.getColor(context, R.color.sg_card) }
+    private val value = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = sp(40f); typeface = android.graphics.Typeface.create(font, 700, false)
+    }
+    private val name = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = ContextCompat.getColor(context, R.color.sg_text_2); textSize = sp(30f); typeface = font
+    }
+
+    var nodes: List<Node> = emptyList()
+        set(v) { if (field != v) { field = v; contentDescription = v.joinToString(", ") { listOfNotNull(it.name, it.value).joinToString(" ") }; invalidate() } }
+
+    override fun onDraw(canvas: Canvas) {
+        if (nodes.size < 2) return
+        val r = dp(11f)
+        val y = value.textSize + dp(22f)
+        val left = r; val right = width - r
+        canvas.drawLine(left, y, right, y, line)
+        val slot = (width / nodes.size).toFloat()
+        nodes.forEachIndexed { i, n ->
+            val x = left + (right - left) * i / (nodes.size - 1)
+            // First label hangs from the left end, last from the right end, the stop is centered on its dot.
+            val align = when (i) { 0 -> Paint.Align.LEFT; nodes.lastIndex -> Paint.Align.RIGHT; else -> Paint.Align.CENTER }
+            val tx = when (i) { 0 -> 0f; nodes.lastIndex -> width.toFloat(); else -> x }
+            dot.color = if (n.warn) warnColor else text
+            canvas.drawCircle(x, y, r, dot)
+            if (i != 0) canvas.drawCircle(x, y, r - dp(4f), hole)
+            value.textAlign = align; value.color = if (n.warn) warnColor else text
+            n.value?.let { canvas.drawText(it, tx, value.textSize, value) }
+            name.textAlign = align
+            val label = android.text.TextUtils.ellipsize(n.name, android.text.TextPaint(name), slot - dp(16f), android.text.TextUtils.TruncateAt.END).toString()
+            canvas.drawText(label, tx, y + r + dp(14f) + name.textSize, name)
+        }
     }
 }
