@@ -35,11 +35,15 @@ class PowerEstimatorTest {
 
     @Test fun chargingIsRecognizedOnlyAfterThirtySecondsOfRise() {
         val e = PowerEstimator()
+        assertFalse(e.isRiseStarted(0L))
         feed(e, 0, 25, 55_000.0, 100.0)
         assertFalse(e.isRising(24_000L))
+        assertTrue(e.isRiseStarted(24_000L))
         feed(e, 25_000L, 10, 55_700.0, 100.0)
         assertTrue(e.isRising(34_000L))
+        assertFalse(e.isRiseStarted(34_000L))
         assertFalse(e.isRising(60_000L))
+        assertFalse(e.isRiseStarted(60_000L))
     }
 
     @Test fun pmaxIsDistrustedWhenPowerOnlyFellAfterOpening() {

@@ -28,12 +28,15 @@ object HeroPresenter {
 
     enum class Trend { UP, FLAT, DOWN }
 
-    fun present(d: Decision, arrivalSoc: Double?, soc: Int?, params: Params = Params()): Hero {
+    /** [confirming]: the battery level has started to rise, but not yet long enough to count as charging. */
+    fun present(d: Decision, arrivalSoc: Double?, soc: Int?, params: Params = Params(), confirming: Boolean = false): Hero {
         val a = arrivalSoc?.roundToInt()
         val reserve = params.reserveSocPct.roundToInt()
         val ratio = d.powerRatio?.let { (it * 100).roundToInt() }
         return when (d.state) {
-            Decision.State.NOT_CHARGING -> Hero(
+            Decision.State.NOT_CHARGING -> if (confirming) Hero(
+                Verdict.WAIT, false, "충전 확인 중", "", null, Tone.NEUTRAL,
+            ) else Hero(
                 Verdict.WAIT, false, "충전을 시작하면 판단합니다", "Stay·Go는 급속충전 중에만 보여 드립니다", null, Tone.NEUTRAL,
             )
             Decision.State.NO_DESTINATION -> Hero(

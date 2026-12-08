@@ -46,6 +46,10 @@ class HeroPresenterTest {
         val idle = HeroPresenter.present(Decision(1, Emphasis.NONE, Decision.State.NOT_CHARGING), null, 74)
         assertEquals(Verdict.WAIT, idle.verdict)
         assertNull(idle.chip)
+        // Level already going up, charging not yet recognized: the idle copy would contradict what the driver did.
+        val confirming = HeroPresenter.present(Decision(1, Emphasis.NONE, Decision.State.NOT_CHARGING), null, 74, confirming = true)
+        assertEquals(Verdict.WAIT, confirming.verdict)
+        assertEquals("충전 확인 중", confirming.headline)
     }
 
     @Test fun reasonFitsOneLine() {

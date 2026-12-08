@@ -183,7 +183,7 @@ class MainActivity : ComponentActivity(), VehicleSignals.Listener, NaviClient.Li
 
     override fun onRouteSent(viaStop: NaviClient.ChargingStop?) {
         Log.i(TAG, "route sent via=${viaStop?.name}")
-        showToast(if (viaStop == null) "목적지 경로를 내비에 전달했습니다" else "${shortName(viaStop.name)}을 거치는 경로를 내비에 전달했습니다")
+        showToast(if (viaStop == null) "목적지 경로를 내비에 보냈어요" else "${shortName(viaStop.name)} 경유 경로를 내비에 보냈어요")
     }
 
     override fun onNaviError(message: String) { Log.w(TAG, "navi $message") }
@@ -199,7 +199,7 @@ class MainActivity : ComponentActivity(), VehicleSignals.Listener, NaviClient.Li
 
     private fun onStay() {
         Log.i(TAG, "STAY pressed rule=${lastDecision?.rule}")
-        showToast("계속 충전합니다 · SOC가 바뀔 때마다 다시 판단합니다")
+        showToast("계속 충전할게요 · 배터리가 바뀌면 다시 판단해요")
     }
 
     private fun requestTrip() {
@@ -210,7 +210,6 @@ class MainActivity : ComponentActivity(), VehicleSignals.Listener, NaviClient.Li
 
     // ---- Derived state ----
     private fun currentPowerKw(): Double? = instantaneousKw?.takeIf { it > 0.5 } ?: estimator.powerKw
-    private fun powerEstimated(): Boolean = instantaneousKw?.let { it <= 0.5 } ?: true
 
     private fun chargingStatus(): ChargingStatus {
         val now = SystemClock.elapsedRealtime()
@@ -228,11 +227,15 @@ class MainActivity : ComponentActivity(), VehicleSignals.Listener, NaviClient.Li
         return status
     }
 
-    /** A: arrival SOC without further charging. With an inserted charging stop the navigation's SOC is after charging, so use energy. */
+    /**
+     * A: arrival SOC without further charging, from the energy the navigation says the trip needs and the
+     * current battery level, so it moves with the charge between the navigation's answers. Its own SOC figure
+     * is whole percent and, with an inserted charging stop, is the SOC after that charge.
+     */
     private fun arrivalSoc(): Double? {
         val t = destinationTrip ?: return null
-        if (t.chargingStop == null) return t.estimatedSoc.toDouble()
-        val level = levelWh ?: return null
+        val level = levelWh
+        if (level == null || t.energyWh <= 0.0) return if (t.chargingStop == null) t.estimatedSoc.toDouble() else null
         return (level - t.energyWh) / capacityWh * 100.0
     }
 
@@ -263,14 +266,15 @@ class MainActivity : ComponentActivity(), VehicleSignals.Listener, NaviClient.Li
             Log.i(TAG, "DECISION rule=${d.rule} emphasis=${d.emphasis} state=${d.state} soc=$soc A=${a?.let { "%.1f".format(it) }} P=${power?.let { "%.1f".format(it) }} Pmax=${pmax?.let { "%.1f".format(it) }} cand=${cand?.name}/${cand?.arrivalSoc}/${cand?.maxPowerKw}")
         }
         lastDecision = d
-        val hero = HeroPresenter.present(d, a, soc, params)
+        val confirming = charging == ChargingStatus.NOT_CHARGING && estimator.isRiseStarted(SystemClock.elapsedRealtime())
+        val hero = HeroPresenter.present(d, a, soc, params, confirming)
 
         findViewById<View>(R.id.drivingOverlay).visibility = if (requiresDo) View.VISIBLE else View.GONE
         text(R.id.drivingSummary, a?.let { "목적지 도착 예상 SOC ${it.roundToInt()}% · ${if (destinationTrip?.chargingStop == null) "충전 경유 없음" else "경유 충전 포함 경로"}" } ?: "Stay·Go 판단은 정차 중에 보여 줍니다")
 
-        renderTopBar(charging)
+        renderTopBar(charging, confirming)
         renderHero(hero, d, cand)
-        renderMetrics(charging, power, pmax, a)
+        renderMetrics(charging, confirming, power, pmax, a)
         renderButtons(d, hero, power)
         renderFooter(d, charging)
 
@@ -278,11 +282,11 @@ class MainActivity : ComponentActivity(), VehicleSignals.Listener, NaviClient.Li
         if (charging == ChargingStatus.NOT_CHARGING) goToastShown = false
         if (!goToastShown && hero.verdict == HeroPresenter.Verdict.GO && hero.strong && previous != null && previous.emphasis != Emphasis.GO && !requiresDo) {
             goToastShown = true
-            showToast("지금 출발해도 됩니다 · ${a?.let { "목적지 ${it.roundToInt()}% 도착" } ?: "충전 후반"}", R.drawable.ic_navigate)
+            showToast("지금 출발해도 돼요 · ${a?.let { "목적지에 ${it.roundToInt()}%로 도착해요" } ?: "충전이 느려졌어요"}", R.drawable.ic_navigate)
         }
     }
 
-    private fun renderTopBar(charging: ChargingStatus) {
+    private fun renderTopBar(charging: ChargingStatus, confirming: Boolean) {
         val dot = findViewById<View>(R.id.statusDot)
         (dot.background.mutate() as GradientDrawable).setColor(color(when (charging) {
             ChargingStatus.CHARGING -> R.color.sg_stay
@@ -292,7 +296,7 @@ class MainActivity : ComponentActivity(), VehicleSignals.Listener, NaviClient.Li
         text(R.id.statusText, when (charging) {
             ChargingStatus.CHARGING -> "급속충전 중 · 정차"
             ChargingStatus.FINISHED -> "충전 종료 · 정차"
-            else -> "충전 중 아님 · 정차"
+            else -> if (confirming) "충전 확인 중 · 정차" else "충전 중 아님 · 정차"
         })
         text(R.id.destChip, destination?.let { "${it.name} · ${(it.remainDistanceM / 1000.0).roundToInt()} km" } ?: "목적지 없음")
     }
@@ -343,19 +347,20 @@ class MainActivity : ComponentActivity(), VehicleSignals.Listener, NaviClient.Li
         }
     }
 
-    private fun renderMetrics(charging: ChargingStatus, power: Double?, pmax: Double?, a: Double?) {
+    private fun renderMetrics(charging: ChargingStatus, confirming: Boolean, power: Double?, pmax: Double?, a: Double?) {
         text(R.id.socText, soc?.let { "$it%" } ?: "--%")
         findViewById<SocBar>(R.id.socBar).apply { socPercent = soc; this.charging = charging == ChargingStatus.CHARGING }
+        val level = "${levelWh?.let { "%.1f".format(it / 1000) } ?: "--"} / ${(capacityWh / 1000).roundToInt()} kWh"
         text(R.id.socNote, when (charging) {
-            ChargingStatus.CHARGING -> "${levelWh?.let { "%.1f".format(it / 1000) } ?: "--"} / ${(capacityWh / 1000).roundToInt()} kWh"
+            ChargingStatus.CHARGING -> level
             ChargingStatus.FINISHED -> "충전이 끝났습니다"
-            else -> "충전을 시작하면 판단합니다"
+            else -> if (confirming) level else "충전을 시작하면 판단합니다"
         })
 
         text(R.id.powerText, power?.roundToInt()?.toString() ?: "--")
         val trend = if (power != null) HeroPresenter.trend(powerHistory) else null
         text(R.id.powerTrend, when (trend) { HeroPresenter.Trend.DOWN -> "↓"; HeroPresenter.Trend.UP -> "↑"; HeroPresenter.Trend.FLAT -> "→"; null -> " " })
-        findViewById<View>(R.id.powerTag).visibility = if (!narrow && power != null && powerEstimated()) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.powerTag).visibility = View.GONE
         text(R.id.powerNote, when {
             power == null || pmax == null -> "배터리 잔량 변화로 전력을 계산합니다"
             !estimator.pmaxTrusted -> "세션 최대를 믿을 수 없어 SOC 기준으로 판단"

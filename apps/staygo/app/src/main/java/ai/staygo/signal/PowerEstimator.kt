@@ -46,6 +46,13 @@ class PowerEstimator(
         return nowMs - start >= chargingRiseMs && nowMs - last <= stallToleranceMs
     }
 
+    /** True while the level is going up but not yet for long enough to count as charging. */
+    fun isRiseStarted(nowMs: Long): Boolean {
+        val start = riseStartMs ?: return false
+        val last = lastRiseMs ?: return false
+        return nowMs - start < chargingRiseMs && nowMs - last <= stallToleranceMs
+    }
+
     fun addLevel(nowMs: Long, wh: Double) {
         val prev = lastLevel
         if (prev != null) {

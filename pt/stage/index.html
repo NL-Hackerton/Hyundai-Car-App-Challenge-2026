@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Stay-or-Go 실시간 시연</title>
+<style>
+  @font-face { font-family: Pretendard; font-weight: 400; src: url(/fonts/Pretendard-Regular.woff2) format("woff2"); }
+  @font-face { font-family: Pretendard; font-weight: 600; src: url(/fonts/Pretendard-SemiBold.woff2) format("woff2"); }
+  @font-face { font-family: Pretendard; font-weight: 800; src: url(/fonts/Pretendard-ExtraBold.woff2) format("woff2"); }
+  :root {
+    --ink: #0b1220; --ink-deep: #070c16; --panel: #121c30; --line: rgba(214, 226, 245, .12);
+    --line-strong: rgba(214, 226, 245, .24); --text: #eef2f8; --sub: #b4c0d3; --muted: #8392a9;
+    --go: #1f6fd1; --go-light: #5b9bea; --charge: #2f9e62; --charge-light: #4cc283;
+    --accent: var(--muted);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--ink-deep); overflow: hidden; }
+  body { font-family: Pretendard, sans-serif; color: var(--text); word-break: keep-all; }
+  ::selection { background: var(--go); color: #fff; }
+  #canvas {
+    position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform-origin: center;
+    background: radial-gradient(1200px 700px at 30% 20%, #14213a 0%, var(--ink) 55%, var(--ink-deep) 100%);
+  }
+  .brand { position: absolute; left: 60px; top: 34px; display: flex; align-items: baseline; gap: 18px; }
+  .brand b { font-size: 30px; font-weight: 800; letter-spacing: -.01em; }
+  .brand span { font-size: 22px; color: var(--sub); }
+  #clock { position: absolute; right: 60px; top: 30px; font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--sub); }
+
+  #frame {
+    position: absolute; left: 60px; top: 92px; width: 1440px; height: 810px; border-radius: 20px; overflow: hidden;
+    background: #000; border: 2px solid var(--line-strong);
+    box-shadow: 0 0 0 0 transparent, 0 30px 80px rgba(0, 0, 0, .5);
+    transition: border-color .6s ease, box-shadow .6s ease;
+  }
+  #frame.stay { border-color: var(--charge-light); box-shadow: 0 0 60px rgba(76, 194, 131, .22), 0 30px 80px rgba(0, 0, 0, .5); }
+  #frame.go { border-color: var(--go-light); box-shadow: 0 0 70px rgba(91, 155, 234, .32), 0 30px 80px rgba(0, 0, 0, .5); }
+  #screen { width: 100%; height: 100%; display: block; object-fit: cover; cursor: pointer; user-select: none; -webkit-user-drag: none; }
+  #wait { position: absolute; inset: 0; display: grid; place-items: center; font-size: 30px; color: var(--sub); background: var(--ink-deep); }
+  #still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; pointer-events: none; transition: opacity .25s ease; }
+  #still.on { opacity: 1; pointer-events: auto; }
+  #rec { position: absolute; left: 18px; top: 16px; padding: 6px 16px; border-radius: 18px; font-size: 21px; font-weight: 600; color: #fff; background: rgba(11, 18, 32, .85); display: none; }
+  #rec.on { display: block; }
+  /* The emulator's clock, copied from the live picture over a recorded frame so the time on screen is always now. */
+  #clk { position: absolute; left: 93.333%; top: .741%; width: 6.667%; height: 4.63%; display: none; pointer-events: none; }
+  #clk.on { display: block; }
+  /* The app's own notice for the Stay button, cut from a recorded frame: shown when Stay is pressed on a recorded page. */
+  #toast { position: absolute; left: 50.78%; top: 68.06%; width: 30.86%; height: 8.06%; opacity: 0; pointer-events: none; transition: opacity .2s ease; }
+  #toast.on { opacity: 1; }
+  #ring { position: absolute; left: 60px; top: 92px; width: 1440px; height: 810px; border-radius: 20px; pointer-events: none; opacity: 0; border: 3px solid var(--go-light); }
+  #ring.fire { animation: ring 1.4s cubic-bezier(.16, 1, .3, 1); }
+  @keyframes ring { 0% { opacity: .9; transform: scale(1); } 100% { opacity: 0; transform: scale(1.045); } }
+  #tapdot { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; border: 3px solid #fff; pointer-events: none; opacity: 0; }
+  #tapdot.fire { animation: tap .5s ease-out; }
+  @keyframes tap { 0% { opacity: .9; transform: scale(.4); } 100% { opacity: 0; transform: scale(1.6); } }
+
+
+  /* While the charge is being watched: a light runs round the frame, the active step ripples, and the two
+     conditions for GO show a spinner until the app's own decision says they are met. */
+  #flow { position: absolute; left: 60px; top: 92px; width: 1440px; height: 810px; pointer-events: none; opacity: 0; transition: opacity .8s ease; overflow: visible; }
+  #flow.on { opacity: 1; }
+  #flow rect { fill: none; stroke: var(--charge-light); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 70 430; filter: drop-shadow(0 0 10px var(--charge-light)); animation: flow 5s linear infinite; }
+  @keyframes flow { to { stroke-dashoffset: -1000; } }
+  #conds { position: absolute; right: 420px; top: 28px; display: flex; gap: 14px; opacity: 0; transform: translateY(-8px); transition: opacity .6s ease, transform .6s cubic-bezier(.16, 1, .3, 1); }
+  #conds.on { opacity: 1; transform: none; }
+  .cond { display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 20px 0 12px; border-radius: 23px; font-size: 22px; font-weight: 600; color: var(--sub); background: var(--panel); border: 1.5px solid var(--line-strong); transition: color .5s, border-color .5s; }
+  .cond i { width: 24px; height: 24px; border-radius: 50%; border: 3px solid var(--line-strong); border-top-color: var(--charge-light); animation: spin 1s linear infinite; display: grid; place-items: center; font-style: normal; font-size: 16px; font-weight: 800; color: #fff; }
+  .cond.met { color: var(--text); border-color: var(--charge-light); }
+  .cond.met i { border-color: var(--charge); background: var(--charge); animation: pop .5s cubic-bezier(.16, 1, .3, 1); }
+  .cond.met i::after { content: "✓"; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes pop { 0% { transform: scale(.4); } 60% { transform: scale(1.25); } 100% { transform: scale(1); } }
+  /* The transform on `i` makes it the containing block: -2px reaches over its border so the ring is centred. */
+  .step.on i::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; border: 2px solid var(--accent); animation: ripple 1.8s ease-out infinite; }
+  @keyframes ripple { 0% { opacity: .7; transform: scale(1); } 100% { opacity: 0; transform: scale(2); } }
+  #warn { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); z-index: 5; padding: 12px 28px; border-radius: 28px; font-size: 26px; font-weight: 800; color: #fff; background: #c8372d; display: none; }
+  #warn.on { display: block; }
+  #rail { position: absolute; left: 1540px; top: 92px; width: 320px; height: 810px; display: flex; flex-direction: column; justify-content: space-between; }
+  #rail::before { content: ""; position: absolute; left: 21px; top: 22px; bottom: 22px; width: 2px; background: var(--line); }
+  #fill { position: absolute; left: 21px; top: 22px; width: 2px; height: 0; background: var(--accent); transition: height .7s cubic-bezier(.16, 1, .3, 1), background .6s; }
+  .step { position: relative; display: flex; align-items: center; gap: 22px; height: 44px; color: var(--muted); transition: color .5s; }
+  .step i {
+    flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-style: normal;
+    font-size: 21px; font-weight: 600; background: var(--ink); border: 2px solid var(--line-strong); color: var(--muted);
+    transition: background .5s, border-color .5s, color .5s, transform .5s cubic-bezier(.16, 1, .3, 1);
+  }
+  .step span { font-size: 27px; font-weight: 600; transition: font-size .5s cubic-bezier(.16, 1, .3, 1); }
+  .step.done { color: var(--sub); }
+  .step.done i { background: var(--panel); color: var(--sub); }
+  .step.on { color: var(--text); }
+  .step.on i { background: var(--accent); border-color: var(--accent); color: #fff; transform: scale(1.18); }
+  .step.on span { font-size: 31px; font-weight: 800; }
+
+  #caption { position: absolute; left: 60px; top: 928px; width: 1800px; height: 96px; display: flex; align-items: center; gap: 30px; }
+  #capn {
+    flex: none; width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; font-size: 38px; font-weight: 800;
+    background: var(--accent); color: #fff; transition: background .6s;
+  }
+  #captext { display: flex; flex-direction: column; gap: 8px; }
+  #captitle { font-size: 50px; font-weight: 800; letter-spacing: -.015em; line-height: 1.1; }
+  #capbody { font-size: 31px; color: var(--sub); line-height: 1.25; font-variant-numeric: tabular-nums; }
+  #captext.swap, #capbody.swap { animation: swap .55s cubic-bezier(.16, 1, .3, 1); }
+  @keyframes swap { 0% { opacity: 0; transform: translateY(18px); } 100% { opacity: 1; transform: none; } }
+
+  .card { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; padding: 0 150px; background: radial-gradient(1200px 700px at 30% 30%, #14213a 0%, var(--ink) 55%, var(--ink-deep) 100%); transition: opacity .7s ease, visibility .7s; }
+  .card.off { opacity: 0; visibility: hidden; }
+  .card h1 { margin: 0; font-size: 108px; font-weight: 800; letter-spacing: -.025em; line-height: 1.16; }
+  .card p { margin: 34px 0 0; font-size: 40px; color: var(--sub); }
+  .card .mark { margin-top: 70px; display: flex; align-items: center; gap: 22px; font-size: 44px; font-weight: 800; }
+  .card .mark::before { content: ""; width: 60px; height: 6px; border-radius: 3px; background: var(--charge-light); }
+  .card .mark small { font-size: 28px; font-weight: 400; color: var(--sub); }
+
+  /* Presenter's aids, off the audience's picture unless H is pressed. */
+  #note { position: absolute; right: 60px; bottom: 10px; font-size: 18px; color: var(--muted); max-width: 900px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: none; }
+  #help { position: absolute; left: 60px; bottom: 10px; font-size: 18px; color: var(--muted); display: none; }
+  body.aids #note, body.aids #help { display: block; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="canvas">
+  <div class="brand"><b>Stay-or-Go</b><span>실시간 시연 · Pleos Connect 에뮬레이터</span></div>
+  <div id="clock"></div>
+
+  <div id="conds"><div class="cond" id="condDetect"><i></i><span id="condDetectText"></span></div><div class="cond" id="condReserve"><i></i>도착 예비 15%</div><div class="cond" id="condPower"><i></i>충전 속도 절반 이하</div></div>
+  <div id="frame"><canvas id="screen" width="1920" height="1080" aria-label="Pleos Connect 에뮬레이터 화면"></canvas><img id="still" alt="" draggable="false"><img id="toast" src="/stills/stay_toast.jpg" alt="" draggable="false"><canvas id="clk" width="128" height="50"></canvas><div id="rec">녹화 화면</div><div id="wait">에뮬레이터 화면 연결 중</div></div>
+  <div id="ring"></div>
+  <div id="tapdot"></div>
+  <svg id="flow" viewBox="0 0 1440 810"><rect x="1" y="1" width="1438" height="808" rx="20" pathLength="1000"/></svg>
+
+  <div id="rail"><div id="fill"></div></div>
+
+  <div id="caption"><div id="capn"></div><div id="captext"><div id="captitle"></div><div id="capbody"></div></div></div>
+
+  <div id="note"></div>
+  <div id="help">→ ← 단계 이동 · 1 경로 · 2 처음으로 · S 충전 정지 · A 앱으로 · D 주행 · P 정차 · M 효과음 · F 전체 화면 · H 안내 숨김</div>
+
+  <div class="card" id="intro">
+    <h1>충전기 꽂고 기다릴까,<br>지금 떠날까?</h1>
+    <p>고속도로 휴게소 급속충전 중, 실시간 시연</p>
+    <div class="mark">스테이고 <small>StayGo · Pleos Connect 차량용 앱</small></div>
+  </div>
+  <div id="warn"></div>
+  <div class="card off" id="outro">
+    <h1>충전 후반, 떠날 때를<br>차가 먼저 알려준다</h1>
+    <div class="mark">스테이고 <small>StayGo · Pleos Connect 차량용 앱</small></div>
+  </div>
+</div>
+
+<script>
+// Rail steps. Page numbers in the code keep a gap at 2: the app asks the navigation for the arrival SOC in the
+// same instant it shows STAY, so that moment has no screen of its own and is not a step.
+const STEPS = ["충전 감지", "Stay 권장", "충전 전력 하락", "도착 SOC 상승", "Go 권장", "내비 연동", "주행 중 잠금"];
+const $ = (id) => document.getElementById(id);
+const rail = $("rail");
+STEPS.forEach((t, i) => {
+  const el = document.createElement("div");
+  el.className = "step";
+  el.innerHTML = `<i>${i + 1}</i><span>${t}</span>`;
+  rail.appendChild(el);
+});
+const stepEls = [...rail.querySelectorAll(".step")];
+
+function fit() {
+  const s = Math.min(innerWidth / 1920, innerHeight / 1080);
+  $("canvas").style.transform = `translate(-50%, -50%) scale(${s})`;
+}
+addEventListener("resize", fit); fit();
+
+// Live picture: frames are read from /frames and drawn on a canvas, always the newest one. The stream is
+// reopened if it ends (emulator restart, server restart).
+const screen = $("screen"), ctx = screen.getContext("2d");
+let pending = null, decoding = false;
+async function paint() {
+  if (decoding || !pending) return;
+  decoding = true;
+  const f = pending; pending = null;
+  try {
+    const bmp = await createImageBitmap(new Blob([f.data], { type: f.png ? "image/png" : "image/jpeg" }));
+    ctx.drawImage(bmp, 0, 0, screen.width, screen.height); bmp.close();
+    $("clk").getContext("2d").drawImage(screen, 1792, 8, 128, 50, 0, 0, 128, 50);
+    $("wait").style.display = "none";
+  } catch (e) { /* a broken frame is skipped */ }
+  decoding = false;
+  paint();
+}
+async function connect() {
+  try {
+    const reader = (await fetch("/frames?t=" + Date.now())).body.getReader();
+    const chunks = []; let have = 0, need = null, png = false;
+    const take = (n) => {
+      const out = new Uint8Array(n);
+      for (let o = 0; o < n;) {
+        const c = chunks[0], k = Math.min(c.length, n - o);
+        out.set(c.subarray(0, k), o); o += k;
+        if (k === c.length) chunks.shift(); else chunks[0] = c.subarray(k);
+      }
+      have -= n; return out;
+    };
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value); have += value.length;
+      for (;;) {
+        if (need === null) {
+          if (have < 5) break;
+          const h = take(5); need = ((h[0] << 24) | (h[1] << 16) | (h[2] << 8) | h[3]) >>> 0; png = h[4] === 1;
+        }
+        if (have < need) break;
+        pending = { data: take(need), png }; need = null; paint();
+      }
+    }
+  } catch (e) { /* reconnect below */ }
+  setTimeout(connect, 1000);
+}
+connect();
+
+// A click on the picture is a tap on the emulator. On the Go page the app's own Go button moves the stage on
+// to the navigation page as well, whether the picture is live or recorded (the stage taps the real button).
+// The Stay button on a recorded page shows the notice the app gives for it, also recorded.
+const GO_BUTTON = { x0: 0.666, x1: 0.975, y0: 0.765, y1: 0.853 }, STAY_BUTTON = { x0: 0.349, x1: 0.657, y0: 0.765, y1: 0.853 };
+const inside = (b, x, y) => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
+let toastTimer = 0;
+$("frame").addEventListener("click", (e) => {
+  userAt = performance.now();
+  const r = screen.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  const c = $("canvas").getBoundingClientRect(), k = 1920 / c.width, dot = $("tapdot");
+  dot.style.left = (e.clientX - c.left) * k + "px"; dot.style.top = (e.clientY - c.top) * k + "px";
+  dot.classList.remove("fire"); void dot.offsetWidth; dot.classList.add("fire");
+  if (page === 6 && inside(GO_BUTTON, x, y)) return go(1);
+  if (!$("still").classList.contains("on")) return post(`/tap?x=${x.toFixed(4)}&y=${y.toFixed(4)}`);
+  if (page >= 2 && page <= 6 && inside(STAY_BUTTON, x, y)) {
+    $("toast").classList.add("on"); clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => $("toast").classList.remove("on"), 4000);  // the app keeps it up for 4 s
+  }
+});
+
+let step = -1, lastVerdict = "", lastSoc = null;
+
+// Sound effects are synthesized here (no audio files); the app itself is silent. The context starts on the
+// first key press because browsers block audio before a user gesture.
+let audio = null, muted = false;
+function tone(freq, at, dur, gain = 0.16, type = "sine", to = null) {
+  const t = audio.currentTime + at, o = audio.createOscillator(), g = audio.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + 0.015);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(audio.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+const SOUNDS = {
+  charge: () => { tone(440, 0, 0.12); tone(660, 0.1, 0.18); },
+  stay: () => { tone(523, 0, 0.16); tone(392, 0.14, 0.3); },
+  go: () => { tone(523, 0, 0.14, 0.2); tone(659, 0.12, 0.14, 0.2); tone(784, 0.24, 0.5, 0.22); },
+  route: () => { tone(880, 0, 0.08, 0.12); tone(1175, 0.08, 0.16, 0.12); },
+  lock: () => { tone(196, 0, 0.3, 0.2, "triangle"); },
+  skip: () => { tone(400, 0, 0.35, 0.1, "triangle", 1200); },
+  tick: () => { tone(1320, 0, 0.06, 0.05); },
+};
+const STEP_SOUND = { 1: "charge", 3: "stay", 6: "go", 7: "route", 8: "lock" };
+function sfx(name) { if (audio && !muted && audio.state === "running" && SOUNDS[name]) SOUNDS[name](); }
+
+// Whether the live app is in the state page `p` stands for (app log, charge level fed, foreground app).
+function liveOn(p, s) {
+  const d = s.decision || {}, e = d.emphasis, fg = s.foreground || "", soc = s.rampSoc || 0;
+  if (s.locked) return p === 8;
+  if (fg.includes("navigation")) return p === 7;
+  switch (p) {
+    case 0: return !s.rampAt && (!e || e === "NONE");
+    // Page 1 stays live through the moment the app sees the charge and turns to STAY.
+    case 1: return !!s.rampAt && !s.goPressed && (!e || e === "NONE" || (e === "STAY" && soc < 78));
+    // The power chart is empty for the first seconds after the app sees the charge.
+    case 2: case 3: return e === "STAY" && soc < 78 && s.now - s.chargingAt > 4;
+    case 4: return e === "STAY" && soc >= 78 && soc < 81;
+    // After a jump the app's power is a 30 s median and still shows the old level for a while; the page
+    // starts with the power already down, so the live picture waits until the median has settled.
+    case 5: return (e === "STAY" || e === "BOTH_STAY") && soc >= 81 && soc < 86 && !(s.jumpAt && s.now - s.jumpAt < POWER_SETTLE_S);
+    case 6: return d.state === "RESERVE_MET_POWER_LOW";
+    default: return false;
+  }
+}
+
+const POWER_SETTLE_S = 24;
+const TITLES = ["충전 전", "충전 감지", "내비 계산", "Stay 권장", "충전 전력 하락", "도착 SOC 상승", "Go 권장", "내비 연동", "주행 중 잠금"];
+
+// The presenter picks the page; the picture is the live emulator whenever the app is in that page's state and
+// a frame recorded from the same emulator (marked 「녹화 화면」) until it gets there or after stepping back.
+function render(s) {
+  last = s;
+  const n = Math.max(0, Math.min(8, page));
+  const d = s.decision || {};
+  const verdict = n === 6 || n === 7 ? "go" : (n >= 3 && n <= 5 ? "stay" : "");
+  document.documentElement.style.setProperty("--accent", verdict === "go" ? "var(--go)" : verdict === "stay" ? "var(--charge)" : "var(--muted)");
+  $("frame").className = verdict;
+  if (verdict === "go" && lastVerdict === "stay") { const r = $("ring"); r.classList.remove("fire"); void r.offsetWidth; r.classList.add("fire"); }
+  lastVerdict = verdict;
+
+  const r = n >= 3 ? n - 1 : n;  // position on the rail
+  stepEls.forEach((el, i) => { el.className = "step" + (i + 1 === r ? " on" : i + 1 < r ? " done" : ""); });
+  $("fill").style.height = r <= 1 ? "0" : `calc((100% - 44px) * ${(r - 1) / (STEPS.length - 1)})`;
+  $("flow").classList.toggle("on", n >= 1 && n <= 5);
+  $("conds").classList.toggle("on", n >= 1 && n <= 6);
+  // The app needs about 30 s of rising level before it shows the charge; page 1 says how long is left.
+  const left = s.rampAt && !s.chargingAt ? Math.max(1, Math.round(32 - (s.now - s.rampAt))) : 0;
+  $("condDetect").style.display = n === 1 ? "" : "none";
+  $("condReserve").style.display = $("condPower").style.display = n === 1 ? "none" : "";
+  $("condDetectText").textContent = s.chargingAt ? "충전 인식" : left ? `충전 인식 중 · 약 ${left}초` : "충전 인식 중";
+  $("condDetect").classList.toggle("met", !!s.chargingAt);
+  $("condReserve").classList.toggle("met", n >= 6 || (n === 5 && (d.state || "").startsWith("RESERVE_MET")));
+  $("condPower").classList.toggle("met", n >= 6);
+
+  const still = page >= 0 && page <= 8 && !liveOn(n, s) && performance.now() >= stillAfter;
+  if (still) { const src = `/stills/${n === 2 ? 3 : n}.jpg`; if (!$("still").src.endsWith(src)) $("still").src = src; }
+  $("still").classList.toggle("on", still); $("rec").classList.toggle("on", still); $("clk").classList.toggle("on", still);
+  if (!still) $("toast").classList.remove("on");
+
+  // Go is tapped for the presenter once the app really shows GO.
+  if (page === 7 && !s.goPressed && d.emphasis === "GO" && !s.locked && (s.foreground || "").includes("staygo") && s.now - tapAt > 3) {
+    tapAt = s.now; navBusyUntil = performance.now() + NAV_START_MS; post(GO_TAP);
+  }
+  if (routing && /^route: (route OK|ROUTE NOT SET)/.test(s.log || "")) { routing = false; navBusyUntil = 0; }
+  // Up to the Go page the picture has to be StayGo: whatever else is in front (the navigation after setting
+  // the route, another app the presenter opened) is put behind it. In the background the app does not follow
+  // the charge.
+  if (page >= 0 && page <= 6 && s.foreground && !s.foreground.includes("staygo") && s.now - frontAt > 3 && performance.now() >= navBusyUntil) {
+    frontAt = s.now; post("/app");
+  }
+  // Only the drive-lock page has the car in D; anywhere else a car found driving is parked.
+  if (page !== 8 && s.locked && s.now - parkAt > 3 && performance.now() >= navBusyUntil) { parkAt = s.now; cmd("park"); }
+
+  if (n !== step) {
+    if (step >= 0 && n > step) sfx(STEP_SOUND[n]);
+    $("capn").textContent = n === 0 ? "·" : r;
+    $("captitle").textContent = TITLES[n];
+    const t = $("captext"); t.classList.remove("swap"); void t.offsetWidth; t.classList.add("swap");
+  }
+  $("capbody").textContent = "";
+  step = n;
+
+  // Charge time: the real time since the charge started while the run has not been jumped; after a jump (or
+  // on a recorded page) the time at which the page begins in a run without jumps, counting on from there.
+  const real = s.rampAt && !s.jumpAt && PAGE_T[page] != null && liveOn(n, s);
+  const t = real ? s.now - s.rampAt : PAGE_T[page] == null ? null : PAGE_T[page] + (performance.now() - pageAt) / 1000;
+  $("clock").textContent = t == null ? "" : `충전 ${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+  $("note").textContent = (s.frameAge != null && s.frameAge > 5 ? `화면 ${s.frameAge}초 전 · ` : "") + (s.log || "");
+  const problem = s.online === false ? "에뮬레이터 인터넷 끊김 · 내비가 경로를 계산하지 못합니다" : (s.dest === "" ? "목적지 없음 · 1을 눌러 경로를 다시 설정" : "");
+  $("warn").textContent = problem; $("warn").classList.toggle("on", !!problem && page <= 0);
+
+  // Left alone, the run plays through by itself: the stage follows the app from page to page at the app's
+  // own pace and does the presenter's steps after a short hold (start the charge, tap Go, drive, park).
+  // It acts only on a page that has shown the live app; ← pauses it, → resumes it.
+  const liveNow = page >= 0 && page <= 8 && liveOn(n, s);
+  if (!liveNow) liveSince = null; else { liveSeen = page; if (liveSince == null) liveSince = performance.now(); }
+  if (!auto || (n === 0 && (problem || performance.now() < navBusyUntil))) return;
+  const hold = AUTO_HOLD_S[n], next = n === 1 ? 3 : n + 1;
+  if (hold != null) { if (liveNow && performance.now() - liveSince >= hold * 1000) go(1, true); }
+  else if (liveSeen === page && liveOn(next, s)) { page = next; pageAt = performance.now(); liveSince = null; render(s); }
+}
+
+async function poll() {
+  try { render(await (await fetch("/state")).json()); } catch (e) { $("note").textContent = "stage.py 연결 끊김"; }
+  setTimeout(poll, 400);
+}
+poll();
+
+// Every command carries this page's id; one sent from inside a key or click handler is marked as the
+// presenter's (m=1), which makes this page the one the server obeys.
+const CID = Math.random().toString(36).slice(2);
+let userAt = -1e9;
+const post = (path) => fetch(`${path}${path.includes("?") ? "&" : "?"}cid=${CID}${performance.now() - userAt < 100 ? "&m=1" : ""}`, { method: "POST" });
+const cmd = (name) => post("/cmd?name=" + name);
+
+// Pages: -1 opening card, 0 before charging, 1-8 the rail, 9 closing card. → and ← (PageDown/PageUp from a
+// slide clicker) move one page at once. Going forward also drives the live app there: the charge level is
+// jumped, never fast-forwarded, so the power the app computes stays real, and the app follows in its own
+// time (about 30 s to see the charge, about 20 s for the power median to fall below half). Going back cannot
+// rewind the app, so earlier pages show the recorded frame.
+const GO_TAP = "/tap?x=0.8203&y=0.8090";
+let page = -1, last = null, stillAfter = 0, tapAt = 0, frontAt = 0, parkAt = 0, pageAt = 0, auto = true, liveSince = null, liveSeen = null;
+// The navigation must stay in front while it sets a route: for its 5 s countdown after a Go tap (leave sooner
+// and the guidance, and with it the destination, is gone) and while `1` sets the route. Whatever would put
+// StayGo in front waits until then.
+const NAV_START_MS = 7500;
+let navBusyUntil = 0, routing = false;
+const afterNav = (fn) => setTimeout(fn, Math.max(0, navBusyUntil - performance.now()));
+// Seconds the stage stays on a page it has to leave by its own action. Go appears at about 3:59 after the
+// charge starts, so the whole run ends about 4:40 after the first press.
+const AUTO_HOLD_S = { 0: 5, 6: 6, 7: 14, 8: 10 };
+// Seconds after the charge starts at which pages 1-7 begin when nothing is skipped (measured, 2026-11-28).
+const PAGE_T = { 1: 0, 2: 33, 3: 41, 4: 49, 5: 100, 6: 239, 7: 244 };
+function go(dir, byStage = false) {
+  let to = Math.max(-1, Math.min(9, page + dir));
+  if (to === 2) to += dir;
+  if (to === page) return;
+  if (!byStage) auto = dir > 0;
+  liveSince = liveSeen = null;
+  const s = last || {};
+  const wasLive = page >= 0 && page <= 8 && liveOn(page, s);
+  page = to; pageAt = performance.now(); $("toast").classList.remove("on");
+  $("intro").classList.toggle("off", page !== -1);
+  $("outro").classList.toggle("off", page !== 9);
+  // The live picture is kept through a move only when it was on the page being left and the app reaches
+  // the next one within a moment (charge start, Go tap, drive lock). In every other case the picture is
+  // the live app only once it really is in the new page's state.
+  stillAfter = performance.now() + (dir > 0 && wasLive ? (({ 1: 2500, 7: 8000, 8: 5000 })[to] || 0) + Math.max(0, navBusyUntil - performance.now()) : 0);
+  // Pages 0 and 1 are the start of the charge: stepping back to them, or entering page 1 after an earlier
+  // run, resets the app and the battery for real, so they are always live.
+  const clean = !s.rampAt && !s.goPressed && s.rampSoc == null && (!s.decision || s.decision.emphasis === "NONE");
+  afterNav(() => {
+    if (to === 0 && (dir < 0 || !clean)) cmd("open");
+    else if (to === 1 && (dir < 0 || !clean)) { cmd("open"); setTimeout(() => cmd("ramp"), 3500); }
+    else if (dir > 0) {
+      if (to === 1) cmd("ramp");
+      else if (to === 4) cmd("jump&soc=78");
+      else if (to === 5) cmd("jump&soc=81");
+      else if (to === 6) { cmd("jump&soc=85.6"); if (s.goPressed) post("/app"); }
+      else if (to === 7 && s.goPressed) post("/navi");
+      else if (to === 8) { cmd("stop"); setTimeout(() => post("/app"), 600); setTimeout(() => cmd("drive"), 1800); }
+    } else {
+      if (to === 8) cmd("drive");
+      else if (to === 7) setTimeout(() => post("/navi"), 800);
+      else if (to === 6) post("/app");
+    }
+  });
+  if (last) render(last);
+}
+addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  // Physical key, not the typed character: with the Korean input source on, e.key is a jamo or "Process".
+  const c = e.code || "";
+  const k = c.startsWith("Key") ? c.slice(3).toLowerCase() : c.startsWith("Digit") ? c.slice(5) : c === "Space" ? " " : e.key.toLowerCase();
+  if (!audio) audio = new AudioContext(); else if (audio.state === "suspended") audio.resume();
+  userAt = performance.now();
+  if (["arrowright", "arrowleft", "pagedown", "pageup", " ", "enter", "2"].includes(k)) post("/claim");
+  if (k === "arrowright" || k === "pagedown" || k === " " || k === "enter") { e.preventDefault(); go(1); }
+  else if (k === "arrowleft" || k === "pageup") { e.preventDefault(); go(-1); }
+  else if (k === "1") { routing = true; navBusyUntil = performance.now() + 70000; cmd("route"); }
+  else if (k === "2") { page = -1; step = -1; auto = true; liveSince = null; $("intro").classList.remove("off"); $("outro").classList.add("off"); afterNav(() => { cmd("park"); cmd("open"); }); }
+  else if (k === "s") cmd("stop");
+  else if (k === "a") post("/app");
+  else if (k === "d") cmd("drive");
+  else if (k === "p") cmd("park");
+  else if (k === "h") document.body.classList.toggle("aids");
+  else if (k === "m") { muted = !muted; $("note").textContent = muted ? "효과음 끔" : "효과음 켬"; if (!muted) sfx("route"); }
+  else if (k === "f") { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
+});
+</script>
+</body>
+</html>
